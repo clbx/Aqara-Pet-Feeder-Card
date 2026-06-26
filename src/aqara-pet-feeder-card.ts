@@ -11,13 +11,11 @@ import {
 } from "./types";
 import { resolveEntities } from "./entity-resolver";
 import {
-  DAY_TOKENS,
-  DayToken,
   buildSchedulePayload,
-  daysToTokens,
+  decodeMaster,
+  encodeMaster,
   parseSchedule,
   scheduleTopic,
-  tokensToDays,
 } from "./schedule";
 import { cardStyles } from "./styles";
 import "./editor";
@@ -48,6 +46,10 @@ export class AqaraPetFeederCard extends LitElement implements LovelaceCard {
   /** Chosen portions for the next manual feed; undefined = follow the device. */
   @state() private _feedPortions?: number;
 
+  /** Transient feedback state for the "Save to feeder" button. */
+  @state() private _saveState: "idle" | "saving" | "saved" | "error" = "idle";
+  private _saveTimer?: ReturnType<typeof setTimeout>;
+
   static override styles = cardStyles;
 
   static getConfigElement(): HTMLElement {
@@ -67,7 +69,7 @@ export class AqaraPetFeederCard extends LitElement implements LovelaceCard {
   set hass(hass: HomeAssistant) {
     this._hass = hass;
     this._refreshEntities();
-    this._syncScheduleFromDevice();
+    this._syncSchedule();
   }
 
   get hass(): HomeAssistant | undefined {
@@ -83,20 +85,41 @@ export class AqaraPetFeederCard extends LitElement implements LovelaceCard {
     this._entities = resolveEntities(this._hass, this._config);
   }
 
-  /** Pull the device's current schedule into the editor unless edited locally. */
-  private _syncScheduleFromDevice(): void {
+  /** Current value of the configured schedule helper, if it holds content. */
+  private _helperValue(): string | undefined {
+    const id = this._config?.schedule_helper;
+    if (!id || !this._hass) return undefined;
+    const state = this._hass.states[id]?.state;
+    if (!state || state === "unknown" || state === "unavailable") {
+      return undefined;
+    }
+    return state;
+  }
+
+  /**
+   * Sync the editor's working schedule from its source of truth, unless the
+   * user is mid-edit. The schedule helper (if configured and populated) wins —
+   * it carries disabled entries the device can't store. Otherwise fall back to
+   * the device's current schedule (all entries active).
+   */
+  private _syncSchedule(): void {
     if (this._scheduleDirty) return;
-    const entity = this._entity("schedule");
-    const raw = entity ? entity.state : "";
-    if (raw === this._lastSyncedSchedule) return;
-    this._lastSyncedSchedule = raw;
-    this._schedule = parseSchedule(raw);
+
+    const helperValue = this._helperValue();
+    const fromHelper = helperValue !== undefined;
+    const raw = fromHelper ? helperValue : this._entity("schedule")?.state ?? "";
+
+    const key = `${fromHelper ? "helper" : "device"}:${raw}`;
+    if (key === this._lastSyncedSchedule) return;
+    this._lastSyncedSchedule = key;
+    this._schedule = fromHelper ? decodeMaster(raw) : parseSchedule(raw);
+
     if (this._config?.debug) {
       // eslint-disable-next-line no-console
       console.debug(
-        "[aqara-pet-feeder-card] schedule entity:",
-        this._entities.schedule,
-        "raw state:",
+        "[aqara-pet-feeder-card] schedule synced from",
+        fromHelper ? "helper" : "device",
+        "raw:",
         raw,
         "parsed:",
         this._schedule
@@ -190,15 +213,39 @@ export class AqaraPetFeederCard extends LitElement implements LovelaceCard {
     this._hass.callService(domain, "toggle", { entity_id: id });
   }
 
-  private _saveSchedule(): void {
-    if (!this._hass || !this._config) return;
+  private async _saveSchedule(): Promise<void> {
+    if (!this._hass || !this._config || this._saveState === "saving") return;
     const name = this._config.z2m_name;
     if (!name) return;
-    const topic = scheduleTopic(this._config.z2m_topic ?? "zigbee2mqtt", name);
-    const payload = buildSchedulePayload(this._schedule);
-    this._hass.callService("mqtt", "publish", { topic, payload });
-    this._scheduleDirty = false;
-    this._lastSyncedSchedule = ""; // force re-sync on next device update
+
+    clearTimeout(this._saveTimer);
+    this._saveState = "saving";
+    try {
+      // Persist the full master schedule (incl. disabled entries) to the helper.
+      if (this._config.schedule_helper) {
+        await this._hass.callService("input_text", "set_value", {
+          entity_id: this._config.schedule_helper,
+          value: encodeMaster(this._schedule),
+        });
+      }
+
+      // Push only the enabled entries to the feeder.
+      const topic = scheduleTopic(this._config.z2m_topic ?? "zigbee2mqtt", name);
+      const payload = buildSchedulePayload(
+        this._schedule.filter((e) => e.enabled)
+      );
+      await this._hass.callService("mqtt", "publish", { topic, payload });
+
+      this._scheduleDirty = false;
+      this._saveState = "saved";
+    } catch (err) {
+      this._saveState = "error";
+      // eslint-disable-next-line no-console
+      console.error("[aqara-pet-feeder-card] schedule save failed:", err);
+    }
+    this._saveTimer = setTimeout(() => {
+      this._saveState = "idle";
+    }, 2500);
   }
 
   // ----------------------------------------------------- schedule editing
@@ -206,9 +253,13 @@ export class AqaraPetFeederCard extends LitElement implements LovelaceCard {
   private _addScheduleRow(): void {
     this._schedule = [
       ...this._schedule,
-      { days: "everyday", hour: 8, minute: 0, size: 1 },
+      { days: "everyday", hour: 8, minute: 0, size: 1, enabled: true },
     ];
     this._scheduleDirty = true;
+  }
+
+  private _toggleEnabled(index: number): void {
+    this._updateRow(index, { enabled: !this._schedule[index].enabled });
   }
 
   private _removeScheduleRow(index: number): void {
@@ -221,14 +272,6 @@ export class AqaraPetFeederCard extends LitElement implements LovelaceCard {
       i === index ? { ...e, ...patch } : e
     );
     this._scheduleDirty = true;
-  }
-
-  private _toggleDay(index: number, day: DayToken): void {
-    const entry = this._schedule[index];
-    const tokens = new Set(daysToTokens(entry.days));
-    if (tokens.has(day)) tokens.delete(day);
-    else tokens.add(day);
-    this._updateRow(index, { days: tokensToDays([...tokens]) });
   }
 
   // --------------------------------------------------------------- render
@@ -387,14 +430,15 @@ export class AqaraPetFeederCard extends LitElement implements LovelaceCard {
             <ha-icon icon="mdi:plus"></ha-icon> Add
           </button>
           <button
-            class="secondary-button"
-            ?disabled=${!canSave}
+            class="secondary-button save-button save-${this._saveState}"
+            ?disabled=${!canSave || this._saveState === "saving"}
             @click=${this._saveSchedule}
             title=${canSave
               ? "Push schedule to feeder"
               : "Set the Z2M friendly name in the card config to enable saving"}
           >
-            <ha-icon icon="mdi:content-save"></ha-icon> Save to feeder
+            <ha-icon icon=${this._saveButtonIcon()}></ha-icon>
+            ${this._saveButtonLabel()}
           </button>
         </div>
         ${!canSave
@@ -407,23 +451,52 @@ export class AqaraPetFeederCard extends LitElement implements LovelaceCard {
     `;
   }
 
+  private _saveButtonIcon(): string {
+    switch (this._saveState) {
+      case "saving":
+        return "mdi:loading";
+      case "saved":
+        return "mdi:check";
+      case "error":
+        return "mdi:alert-circle";
+      default:
+        return "mdi:content-save";
+    }
+  }
+
+  private _saveButtonLabel(): string {
+    switch (this._saveState) {
+      case "saving":
+        return "Saving…";
+      case "saved":
+        return "Saved!";
+      case "error":
+        return "Failed";
+      default:
+        return "Save to feeder";
+    }
+  }
+
   private _renderScheduleRow(
     entry: ScheduleEntry,
     index: number
   ): TemplateResult {
-    const active = new Set(daysToTokens(entry.days));
     return html`
-      <div class="schedule-row">
-        <div class="days">
-          ${DAY_TOKENS.map(
-            (day) => html`<button
-              class="day-chip ${active.has(day) ? "active" : ""}"
-              @click=${() => this._toggleDay(index, day)}
-            >
-              ${day[0]}
-            </button>`
-          )}
-        </div>
+      <div class="schedule-row ${entry.enabled ? "" : "row-disabled"}">
+        <button
+          class="icon-button toggle-enabled ${entry.enabled ? "on" : ""}"
+          @click=${() => this._toggleEnabled(index)}
+          title=${entry.enabled
+            ? "Enabled — click to disable (kept but not fed)"
+            : "Disabled — click to enable"}
+          aria-pressed=${entry.enabled}
+        >
+          <ha-icon
+            icon=${entry.enabled
+              ? "mdi:check-circle"
+              : "mdi:circle-outline"}
+          ></ha-icon>
+        </button>
         <input
           type="time"
           .value=${`${String(entry.hour).padStart(2, "0")}:${String(

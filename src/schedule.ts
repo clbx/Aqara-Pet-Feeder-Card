@@ -155,9 +155,50 @@ function normalizeEntry(obj: unknown): ScheduleEntry | null {
     hour: clampInt(hour, 0, 23),
     minute: clampInt(minute, 0, 59),
     size: clampInt(size, 1, 10),
+    // Device readbacks have no enabled flag — treat them as active.
+    enabled: o.enabled === undefined ? true : Boolean(o.enabled),
   };
 }
 
 function clampInt(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+/**
+ * Compactly encode the full schedule (including disabled entries and their
+ * enabled flags) for storage in an input_text helper. One entry per `;`,
+ * fields joined by `,`: `days,hour,minute,size,enabled`. Compact so it fits
+ * the helper's 255-char limit. `days` never contains `,` or `;`.
+ */
+export function encodeMaster(entries: ScheduleEntry[]): string {
+  return entries
+    .map(
+      (e) =>
+        `${e.days},${clampInt(e.hour, 0, 23)},${clampInt(
+          e.minute,
+          0,
+          59
+        )},${clampInt(e.size, 1, 10)},${e.enabled ? 1 : 0}`
+    )
+    .join(";");
+}
+
+/** Decode the master schedule string produced by encodeMaster. */
+export function decodeMaster(raw: string): ScheduleEntry[] {
+  if (!raw || !raw.trim()) return [];
+  return raw
+    .split(";")
+    .map((chunk) => {
+      const parts = chunk.split(",");
+      if (parts.length < 5) return null;
+      const [days, hour, minute, size, enabled] = parts;
+      return normalizeEntry({
+        days,
+        hour: Number(hour),
+        minute: Number(minute),
+        size: Number(size),
+        enabled: enabled.trim() === "1",
+      });
+    })
+    .filter((e): e is ScheduleEntry => e !== null);
 }

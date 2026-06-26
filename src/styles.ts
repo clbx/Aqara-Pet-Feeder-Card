@@ -176,38 +176,32 @@ export const cardStyles = css`
   .schedule-row {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     padding: 8px 0;
     border-bottom: 1px solid var(--divider-color);
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .schedule-row:last-of-type {
     border-bottom: none;
   }
 
-  .days {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
+  .schedule-row.row-disabled .days,
+  .schedule-row.row-disabled input {
+    opacity: 0.4;
   }
 
-  .day-chip {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: 1px solid var(--divider-color);
-    background: transparent;
-    color: var(--primary-text-color);
-    font-size: 0.7rem;
-    cursor: pointer;
-    text-transform: uppercase;
+  .toggle-enabled {
+    color: var(--secondary-text-color);
+    flex: 0 0 auto;
   }
 
-  .day-chip.active {
-    background: var(--primary-color);
-    color: var(--text-primary-color, #fff);
-    border-color: var(--primary-color);
+  .toggle-enabled.on {
+    color: var(--primary-color);
+  }
+
+  .schedule-row .icon-button:not(.toggle-enabled) {
+    margin-left: auto;
   }
 
   .schedule-row input[type="time"],
@@ -216,12 +210,13 @@ export const cardStyles = css`
     color: var(--primary-text-color);
     border: 1px solid var(--divider-color);
     border-radius: 8px;
-    padding: 6px 8px;
-    font-size: 0.9rem;
+    padding: 5px 6px;
+    font-size: 0.85rem;
+    flex: 0 0 auto;
   }
 
   .schedule-row input[type="number"] {
-    width: 56px;
+    width: 42px;
   }
 
   .icon-button {
@@ -229,8 +224,9 @@ export const cardStyles = css`
     border: none;
     color: var(--secondary-text-color);
     cursor: pointer;
-    padding: 4px;
+    padding: 2px;
     display: inline-flex;
+    flex: 0 0 auto;
   }
 
   .row-actions {
@@ -247,6 +243,34 @@ export const cardStyles = css`
     padding: 8px 14px;
     cursor: pointer;
     font-size: 0.9rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  .secondary-button:disabled {
+    cursor: default;
+  }
+
+  .save-saved {
+    background: var(--success-color, #43a047);
+    color: var(--text-primary-color, #fff);
+  }
+
+  .save-error {
+    background: var(--error-color, #db4437);
+    color: var(--text-primary-color, #fff);
+  }
+
+  .save-saving ha-icon {
+    animation: aqara-spin 1s linear infinite;
+  }
+
+  @keyframes aqara-spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .settings-grid {

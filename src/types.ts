@@ -47,6 +47,11 @@ export interface AqaraPetFeederCardConfig extends LovelaceCardConfig {
   z2m_topic?: string;
   /** Zigbee2MQTT friendly name of the feeder, used for schedule publishing. */
   z2m_name?: string;
+  /**
+   * entity_id of an input_text helper used to persist the full schedule
+   * (including disabled entries). Lets entries be kept but deactivated.
+   */
+  schedule_helper?: string;
   /** Manual entity_id overrides; win over auto-resolution. */
   entities?: Partial<FeederEntityMap>;
   /** Log entity resolution to the browser console for troubleshooting. */
@@ -61,4 +66,7 @@ export interface ScheduleEntry {
   minute: number;
   /** Portions to dispense. */
   size: number;
+  /** Whether this entry is pushed to the feeder. Disabled entries are kept
+   * (in the schedule helper) but not sent to the device. */
+  enabled: boolean;
 }

@@ -67,10 +67,34 @@ All device control goes through `this._hass.callService(...)` — never talk to
 the Aqara cloud or MQTT broker directly except via the `mqtt.publish` service.
 Manual feed branches on the `feed` entity's domain (button vs. select).
 
-## Important caveat
+## Verified against real hardware (Rosie Feeder)
 
-The Z2M entity names, option values, and exact `schedule` payload were taken
-from the Z2M device docs second-hand and have **not** been verified against real
-hardware. `entity-resolver.ts` (suffix matching) and `schedule.ts` (payload
-shape) are the most likely things to need adjustment once tested on a real
-feeder. The `entities:` config override is the user's escape hatch.
+Entity naming, the schedule format, and resolution have been confirmed on a real
+ZNCWWSQ01LM via Z2M:
+
+- Entities are `<select|sensor|number|switch|binary_sensor>.<slug>_<property>`,
+  e.g. `select.rosie_feeder_feed`, `sensor.rosie_feeder_schedule`. The
+  suffix+domain matching in `entity-resolver.ts` resolves all of them. There is
+  also a slug fallback (scan `hass.states` by `z2m_name` slug) for when the
+  entity registry (`hass.entities`) isn't populated.
+- The `schedule` **readback** sensor renders the list as a **Python repr with
+  single quotes**, e.g. `[{'days': 'everyday', 'hour': 5, 'minute': 0, 'size':
+  2}]` — not valid JSON. `parseSchedule` in `schedule.ts` handles this by
+  normalizing single→double quotes (and True/False/None) before `JSON.parse`.
+- Fields are `days` / `hour` / `minute` / `size`. The set payload pushed over
+  MQTT uses the same shape.
+
+The `entities:` config override remains the escape hatch if a future Z2M version
+changes naming.
+
+## Schedule enable/disable (schedule helper)
+
+Rows can be kept but deactivated. The feeder only stores active feedings, so the
+full master schedule (incl. disabled rows + `enabled` flags) is persisted to an
+optional `input_text` helper (`schedule_helper` config, max length 255).
+`encodeMaster`/`decodeMaster` in `schedule.ts` use a compact
+`days,hour,minute,size,enabled` (`;`-separated) encoding to fit the 255-char
+limit. On save the card writes the helper and pushes only enabled rows to the
+device. When a helper is configured and populated it is the schedule's source of
+truth (`_syncSchedule`); otherwise the device readback is, and disabled rows are
+session-only.

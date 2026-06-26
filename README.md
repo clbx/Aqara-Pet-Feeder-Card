@@ -54,6 +54,7 @@ the feeder's entities automatically from the device.
 | `pet_image` | no       | —              | URL or `/local/` path to a picture of your pet. |
 | `z2m_name`  | for schedules | —         | Zigbee2MQTT friendly name; required to push schedules. |
 | `z2m_topic` | no       | `zigbee2mqtt`  | Zigbee2MQTT base MQTT topic. |
+| `schedule_helper` | no | —          | `input_text` helper entity used to keep disabled schedule entries; see below. |
 | `entities`  | no       | auto-resolved  | Manual entity overrides; see below. |
 
 \* Either `device` (recommended) or an `entities` block must be provided.
@@ -96,6 +97,24 @@ Home Assistant has no usable editor for the feeder's list-type `schedule`
 property, so the card publishes the schedule over MQTT to
 `<z2m_topic>/<z2m_name>/set` as `{"schedule": [...]}`. This requires the MQTT
 integration and the correct `z2m_name`.
+
+### Enabling/disabling feedings (schedule helper)
+
+Each schedule row has an enable toggle so you can keep a feeding but stop it
+firing, without deleting it. The feeder itself only stores active feedings, so
+the disabled ones are kept in an `input_text` helper instead.
+
+To use it:
+
+1. Create a helper: Settings → Devices & Services → Helpers → Create Helper →
+   **Text**. Set **Maximum length to 255**.
+2. Put its entity_id in the card's `schedule_helper` option (or pick it in the
+   visual editor).
+
+On **Save to feeder**, the full schedule (including disabled rows) is written to
+the helper, and only the enabled rows are pushed to the device. Without a
+helper, the toggle still works in-session but disabled rows are forgotten on
+reload.
 
 ## Multiple feeders
 

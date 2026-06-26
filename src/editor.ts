@@ -21,6 +21,10 @@ const SCHEMA: SchemaItem[] = [
   { name: "pet_image", selector: { text: {} } },
   { name: "z2m_name", selector: { text: {} } },
   { name: "z2m_topic", selector: { text: {} } },
+  {
+    name: "schedule_helper",
+    selector: { entity: { domain: "input_text" } },
+  },
 ];
 
 const LABELS: Record<string, string> = {
@@ -29,12 +33,15 @@ const LABELS: Record<string, string> = {
   pet_image: "Pet image URL or /local/ path (optional)",
   z2m_name: "Zigbee2MQTT friendly name (for schedule saving)",
   z2m_topic: "Zigbee2MQTT base topic",
+  schedule_helper: "Schedule helper (optional)",
 };
 
 const HELPERS: Record<string, string> = {
   device: "Pick the Aqara feeder. Its entities are detected automatically.",
   z2m_name:
     'Required to push schedules. The device\'s friendly name in Zigbee2MQTT, e.g. "Rosie Feeder".',
+  schedule_helper:
+    "An input_text helper (set max length to 255) to keep disabled feedings between reloads.",
 };
 
 @customElement("aqara-pet-feeder-card-editor")
