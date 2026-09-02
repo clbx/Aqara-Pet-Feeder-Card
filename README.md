@@ -2,6 +2,9 @@
 
 Home Assistant Lovelace card for Aqara pet feeders (`ZNCWWSQ01LM`).
 
+<img width="465" height="566" alt="image" src="https://github.com/user-attachments/assets/c6cd0e23-3b1e-4582-85a2-2d8bb850bc6c" />
+
+
 **Note: This has only been tested with Zigbee2MQTT. Feeders set up with ZHA may not work with this card.**
 
 ## Why
